@@ -75,7 +75,7 @@ input.edited{background:var(--accent-soft);border-color:var(--accent)}
 .badge.man{background:var(--accent-soft);border-color:transparent;color:var(--ink)}
 .badge.borrador{} .badge.enviado{background:color-mix(in srgb,var(--t2) 15%,transparent);color:var(--ink);border-color:transparent}
 .badge.aprobado{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ink);border-color:transparent}
-.badge.perdido{color:var(--muted);text-decoration:line-through} .segcom{display:grid;gap:10px} .segcom .segs{display:grid;gap:4px;font-size:13px} .segcom .segs div{display:flex;gap:8px} .segcom .segs b{min-width:84px}
+.badge.perdido{color:var(--muted);text-decoration:line-through} .segcom>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none} .segcom>summary::-webkit-details-marker{display:none} .segcom>summary h2{margin:0} .segcom>summary::before{content:'▸';color:var(--muted);transition:transform .15s} .segcom[open]>summary::before{transform:rotate(90deg)} .segcom .segbody{display:grid;gap:10px;margin-top:10px} .segcom .segs{display:grid;gap:4px;font-size:13px} .segcom .segs div{display:flex;gap:8px} .segcom .segs b{min-width:84px}
 .alert{border-radius:6px;padding:10px 12px;font-size:13px;background:color-mix(in srgb,var(--warn) 14%,transparent)}
 .alert ul{margin:4px 0 0;padding-left:18px}
 .empty{padding:36px 16px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line);border-radius:var(--r);display:grid;gap:10px;justify-items:center}
@@ -1930,6 +1930,7 @@ function addHab(t, n) { const d = parseF(t); if (!d) return ''; let k = 0; while
 function hoyD() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
 function segOrden(p) { if (p.estado !== 'enviado') return p.estado === 'borrador' ? 2e13 : 3e13; const d = parseF(p.com && p.com.prox); return d ? d.getTime() : 1e13; }
 function segChip(p) {
+  if (!ESADMIN()) return '';
   if (p.estado === 'perdido') return p.com && p.com.motivo ? `<span class="note" style="font-size:12px">${esc(p.com.motivo)}</span>` : '';
   if (p.estado !== 'enviado') return '';
   const c = p.com || {}; const d = parseF(c.prox);
@@ -1937,11 +1938,15 @@ function segChip(p) {
   if (!d) return (c.segs || []).length >= SEG_DIAS.length ? '<span class="chip e2">Sin respuesta: ¿cerrar?</span>' : '';
   return d <= hoyD() ? `<span class="chip e2">Seguir${d < hoyD() ? ' (desde ' + esc(c.prox.slice(0, 5)) + ')' : ' hoy'}</span>` : `<span class="chip e1">Seguir ${esc(c.prox.slice(0, 5))}</span>`;
 }
+let SEG_OPEN = false; /* el panel de seguimiento arranca cerrado; se recuerda abierto mientras se trabaja */
+document.addEventListener('toggle', e => { if (e.target && e.target.matches && e.target.matches('details.segcom')) SEG_OPEN = e.target.open; }, true);
+function segResumen(p) { const c = p.com || {}; if (p.estado === 'enviado') return segChip(p) || (c.fEnvio ? `<span class="note">Enviado ${esc(c.fEnvio.slice(0, 5))}</span>` : ''); if (p.estado === 'perdido') return segChip(p); return ''; }
 function segComHTML() {
+  if (!ESADMIN()) return ''; /* solo el administrador: al taller no le suma */
   if (!P || !['enviado', 'perdido', 'aprobado'].includes(P.estado) && !(P.com && P.com.fEnvio) && !P.notas) return P ? `<details class="panel"><summary class="note">Notas del presupuesto</summary><textarea data-p="notas" rows="2" placeholder="Lo que pidió el cliente, dudas, qué falta para mandarlo…" aria-label="Notas del presupuesto">${esc(P.notas || '')}</textarea></details>` : '';
   const c = P.com || {}; const segs = c.segs || [];
   const prox = P.estado === 'enviado' ? (c.prox ? `Próximo seguimiento: <b>${esc(c.prox)}</b>` : segs.length >= SEG_DIAS.length ? '<b>Ya se hicieron los dos seguimientos.</b> Si no responde, pasalo a “No salió” con el motivo.' : '') : '';
-  return `<div class="panel segcom"><header><h2>Seguimiento comercial</h2><span class="note">Se sigue a los ${SEG_DIAS[0]} y a los ${SEG_DIAS[1]} días hábiles de enviado.</span></header>
+  return `<details class="panel segcom"${SEG_OPEN ? ' open' : ''}><summary><h2>Seguimiento comercial</h2>${segResumen(P)}</summary><div class="segbody"><span class="note">Se sigue a los ${SEG_DIAS[0]} y a los ${SEG_DIAS[1]} días hábiles de enviado.</span>
     <div class="grid2"><div class="field"><label class="lbl" for="c-fEnvio">Enviado el</label><input type="text" id="c-fEnvio" data-com="fEnvio" value="${esc(c.fEnvio || '')}" placeholder="${esc(today())}"></div>
     <div class="field"><label class="lbl" for="c-prox">Próximo seguimiento</label><input type="text" id="c-prox" data-com="prox" value="${esc(c.prox || '')}" placeholder="—"></div></div>
     ${prox ? `<div class="note">${prox}</div>` : ''}
@@ -1949,7 +1954,7 @@ function segComHTML() {
     ${P.estado === 'enviado' ? `<div class="row"><input type="text" id="c-segtxt" placeholder="Qué se habló (ej: le escribí por WhatsApp, pide cambiar la melamina)" style="flex:1" aria-label="Seguimiento"><button class="btn" data-act="seg-add">Registrar seguimiento</button></div>` : ''}
     ${P.estado === 'perdido' ? `<div class="grid2"><div class="field"><label class="lbl" for="c-motivo">Por qué no salió</label><select id="c-motivo" data-com="motivo"><option value="">Elegí…</option>${MOTIVOS.map(m => `<option ${c.motivo === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
       <div class="field"><label class="lbl" for="c-motivoTxt">Detalle</label><input type="text" id="c-motivoTxt" data-com="motivoTxt" value="${esc(c.motivoTxt || '')}"></div></div>` : ''}
-    <div class="field"><label class="lbl" for="c-notas">Notas del presupuesto</label><textarea id="c-notas" data-p="notas" rows="2" placeholder="Lo que pidió el cliente, correcciones pedidas, qué falta…" aria-label="Notas del presupuesto">${esc(P.notas || '')}</textarea></div></div>`;
+    <div class="field"><label class="lbl" for="c-notas">Notas del presupuesto</label><textarea id="c-notas" data-p="notas" rows="2" placeholder="Lo que pidió el cliente, correcciones pedidas, qué falta…" aria-label="Notas del presupuesto">${esc(P.notas || '')}</textarea></div></div></details>`;
 }
 function updSegCom() { const el = $('p-segcom'); if (el) el.innerHTML = segComHTML(); }
 function segSet(k, v) { P.com = Object.assign({ segs: [] }, P.com || {}); P.com[k] = String(v).trim(); if (k === 'fEnvio' && P.estado === 'enviado' && parseF(P.com.fEnvio)) P.com.prox = addHab(P.com.fEnvio, SEG_DIAS[Math.min((P.com.segs || []).length, SEG_DIAS.length - 1)]); touch(); }
@@ -5123,10 +5128,10 @@ function renderInicio() {
   const fila = (izq, der, attrs, btn) => `<div class="infila"><div style="min-width:0">${izq}</div><div class="row" style="gap:8px">${der || ''}<button class="btn sm" ${attrs}>${btn}</button></div></div>`;
   const modTxt = ({ pr, m }) => `<b>${esc(pr.num)}</b> ${esc(pr.obra || '')} · <b>${esc(m.cod || '—')}</b> ${esc(m.desc || '')}`;
   const cortar = paraCortar();
-  const seguir = PRES.filter(p => p.estado === 'enviado' && (!(p.com && p.com.fEnvio) || (parseF(p.com.prox) && parseF(p.com.prox) <= hoyD()) || (!(p.com && p.com.prox) && ((p.com && p.com.segs) || []).length >= SEG_DIAS.length))).sort((a, b) => segOrden(a) - segOrden(b));
+  const seguir = !ESADMIN() ? [] : PRES.filter(p => p.estado === 'enviado' && (!(p.com && p.com.fEnvio) || (parseF(p.com.prox) && parseF(p.com.prox) <= hoyD()) || (!(p.com && p.com.prox) && ((p.com && p.com.segs) || []).length >= SEG_DIAS.length))).sort((a, b) => segOrden(a) - segOrden(b));
   const tot = seguir.length + cortar.length + sumar.length + madPedir.length + madConf.length + madLlega.length + armando.length + llegar.length + definir.length + armar.length;
   v.innerHTML = `<div class="row stickhead" style="justify-content:space-between"><h2>Inicio</h2><span class="note">${USR ? 'Hola, ' + esc(USR.nombre) + '. ' : ''}Lo que hay que hacer hoy, de lo más urgente a lo que espera.</span></div>
-    <div class="tiles">${tile(seguir.length, 'Presupuestos para seguir', 'enviados sin respuesta', 'sec-seguir')}${tile(sumar.reduce((s, x) => s + x.ls.length, 0) + madPedir.length + armando.length, 'Para pedir', 'módulos y pedidos sin mandar', 'sec-pedir')}${tile(madConf.length, 'Esperando presupuesto', 'pedidas, falta confirmar', 'sec-conf')}${tile(madLlega.length + llegar.length, 'Por llegar', 'confirmado, sin recibir', 'sec-llega')}${tile(definir.length, 'Para definir', 'módulos con diseño abierto', 'sec-def')}${tile(cortar.length, 'Para cortar en taller', 'placas enteras listas para cortar', 'sec-cortar')}${tile(armar.length, 'Listos para armar', 'con todo el material', 'sec-armar')}</div>
+    <div class="tiles">${ESADMIN() ? tile(seguir.length, 'Presupuestos para seguir', 'enviados sin respuesta', 'sec-seguir') : ''}${tile(sumar.reduce((s, x) => s + x.ls.length, 0) + madPedir.length + armando.length, 'Para pedir', 'módulos y pedidos sin mandar', 'sec-pedir')}${tile(madConf.length, 'Esperando presupuesto', 'pedidas, falta confirmar', 'sec-conf')}${tile(madLlega.length + llegar.length, 'Por llegar', 'confirmado, sin recibir', 'sec-llega')}${tile(definir.length, 'Para definir', 'módulos con diseño abierto', 'sec-def')}${tile(cortar.length, 'Para cortar en taller', 'placas enteras listas para cortar', 'sec-cortar')}${tile(armar.length, 'Listos para armar', 'con todo el material', 'sec-armar')}</div>
     ${seguir.length ? `<div class="panel" id="sec-seguir"><header><h2>Presupuestos para seguir</h2><span class="note">Enviados que toca volver a contactar (a los ${SEG_DIAS[0]} y ${SEG_DIAS[1]} días hábiles).</span></header>
       ${cap(seguir, p => fila(`<b>${esc(p.num || 's/n')}${p.version ? ' ' + esc(p.version) : ''}</b> ${esc(p.obra || '')} <span class="note">· ${esc([p.cliente, p.arq].filter(Boolean).join(' · '))} · ${money(p.total)}${p.com && p.com.fEnvio ? ' · enviado ' + esc(p.com.fEnvio) : ''}</span>`, segChip(p), `data-in="pres" data-id="${esc(p.id)}"`, 'Abrir'), 12)}</div>` : ''}
     ${!tot ? '<div class="empty"><b>Todo al día.</b><span>No hay nada pendiente.</span></div>' : ''}
