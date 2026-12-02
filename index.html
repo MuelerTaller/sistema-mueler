@@ -758,7 +758,7 @@ body.taller [data-pi$=".precioF"],body.taller .adm{display:none!important}
     R.totalMec = R.mecanizados.reduce((s, x) => s + x.total, 0);
     // 4) Herrajes: BASE suma; OPCIÓN muestra diferencia contra su base
     const rows = (M.herrajes || []).filter(h => h.art && N(h.cant)).map(h => ({ ...h, precio: precioHerraje(CFG, h.art), cant: N(h.cant) }));
-    rows.forEach(h => { h.total = h.cant * h.precio; const it = byName(CFG.herrajes, h.art); h.acc = h.esAcc != null ? !!h.esAcc : !!(it && it.acc); if (it && it.kitRef != null) { const ref = h.refM ? byName(CFG.herrajes, h.refM) : null; h.kit = true; h.refCosto = h.cant * (ref ? N(ref.p) : N(it.kitRef)); h.refNom = ref ? ref.n : 'lateral Slim'; } if (!it) R.avisos.push(`El herraje "${h.art}" no está en la lista de precios.`); });
+    rows.forEach(h => { h.total = h.cant * h.precio; const it = byName(CFG.herrajes, h.art); h.acc = !!(it && it.acc); if (it && it.kitRef != null) { const ref = h.refM ? byName(CFG.herrajes, h.refM) : null; h.kit = true; h.refCosto = h.cant * (ref ? N(ref.p) : N(it.kitRef)); h.refNom = ref ? ref.n : 'lateral Slim'; } if (!it) R.avisos.push(`El herraje "${h.art}" no está en la lista de precios.`); });
     if (rows.some(h => /gu[ií]a oculta/i.test(h.art) && /eurohard/i.test(h.art))) R.avisos.push('Guía oculta Eurohard: está pensada para laterales de cajón de 15/16 mm; con laterales de 18 hay que rebajar 2–3 mm abajo (un paso más). Preferí Grupo Euro (más económica) o Häfele.');
     // Accesorios (cestos, cubierteros): no llevan recargos ni comisión, solo su margen (10% por defecto)
     R.accPct = CFG.margenAcc != null && CFG.margenAcc !== '' ? N(CFG.margenAcc) : 10;
@@ -766,8 +766,7 @@ body.taller [data-pi$=".precioF"],body.taller .adm{display:none!important}
     // Kits de cajón (Slim Space Tower): el margen del taller se aplica solo a un componente (el lateral, o una guía oculta elegida); el resto va al costo
     R.kits = rows.filter(h => h.tipo !== 'OPCIÓN' && h.kit);
     R.costoKits = R.kits.reduce((s, x) => s + x.total, 0);
-    rows.forEach(h => { h.pct = h.accPct != null && h.accPct !== '' ? N(h.accPct) : R.accPct; });
-    R.accesorios = rows.filter(h => h.tipo !== 'OPCIÓN' && h.acc).map(h => ({ ...h, margen: h.total * h.pct / 100, venta: h.total * (1 + h.pct / 100) }));
+    R.accesorios = rows.filter(h => h.tipo !== 'OPCIÓN' && h.acc).map(h => ({ ...h, margen: h.total * R.accPct / 100, venta: h.total * (1 + R.accPct / 100) }));
     R.costoAcc = R.accesorios.reduce((s, x) => s + x.total, 0);
     R.totalAcc = R.accesorios.reduce((s, x) => s + x.venta, 0);
     R.totalHerrajes = R.herrajes.reduce((s, x) => s + x.total, 0);
@@ -808,9 +807,9 @@ body.taller [data-pi$=".precioF"],body.taller .adm{display:none!important}
       const baseTot = base ? base.total : 0;
       const delta = o.total - baseTot;
       const sinRecargo = /GUIA/i.test(o.art) && !CFG.recargoGuias;
-      const vta = h => h.kit ? h.total + h.refCosto * (R.factor - 1) : h.acc ? h.total * (1 + h.pct / 100) : h.total * R.factor;
-      const deltaRec = (o.kit || (base && base.kit)) ? vta(o) - (base ? vta(base) : 0) : o.acc ? delta * (1 + o.pct / 100) : sinRecargo ? delta : delta * R.factor;
-      return { id: o.id, art: o.art, cant: o.cant, total: o.total, acc: o.acc, pct: o.pct, kit: o.kit, base: base ? base.art : '', baseCant: base ? base.cant : 0, delta, sinRecargo, deltaRec, deltaRnd: deltaRec > 0 ? rnd(deltaRec) : (R.redondeo > 0 ? -Math.floor(-deltaRec / R.redondeo) * R.redondeo : Math.round(deltaRec)), nombre: o.nombre || '' };
+      const vta = h => h.kit ? h.total + h.refCosto * (R.factor - 1) : h.acc ? h.total * (1 + R.accPct / 100) : h.total * R.factor;
+      const deltaRec = (o.kit || (base && base.kit)) ? vta(o) - (base ? vta(base) : 0) : o.acc ? delta * (1 + R.accPct / 100) : sinRecargo ? delta : delta * R.factor;
+      return { id: o.id, art: o.art, cant: o.cant, total: o.total, acc: o.acc, kit: o.kit, base: base ? base.art : '', baseCant: base ? base.cant : 0, delta, sinRecargo, deltaRec, deltaRnd: deltaRec > 0 ? rnd(deltaRec) : (R.redondeo > 0 ? -Math.floor(-deltaRec / R.redondeo) * R.redondeo : Math.round(deltaRec)), nombre: o.nombre || '' };
     });
     R.rnd = rnd;
     return R;
@@ -1673,9 +1672,7 @@ function secCantos(M, R) {
 function secHerrajes(M, R) {
   const names = PC().herrajes.map(h => h.n);
   const bases = M.herrajes.filter(h => h.tipo !== 'OPCIÓN' && h.art);
-  const esAccH = h => h.esAcc != null ? !!h.esAcc : !!((PC().herrajes.find(x => x.n === h.art) || {}).acc);
   const rows = M.herrajes.map((h, j) => {
-    if (esAccH(h)) return '';
     const op = h.tipo === 'OPCIÓN'; const price = (PC().herrajes.find(x => x.n === h.art) || {}).p || 0;
     const ro = op ? R.opciones.find(o => o.id === h.id) : null;
     let det = '';
@@ -1683,24 +1680,12 @@ function secHerrajes(M, R) {
     else if ((PC().herrajes.find(x => x.n === h.art) || {}).kitRef != null) { const rk = R.kits.find(x => x.id === h.id); const guias = PC().herrajes.filter(x => x.guia); det = `<div style="display:grid;gap:4px;min-width:220px">${sel(`herrajes.${j}.refM`, h.refM || '', guias.map(g => ({ v: g.n, t: 'Margen como: ' + g.n + ' · ' + money(g.p) })), { empty: 'Margen solo sobre el lateral Slim', label: 'Margen sobre' })}${rk ? `<span class="note">Costo ${money(rk.total)} · margen sobre ${esc(rk.refNom)} (${money(rk.refCosto)} × ${fmt(R.factor, 2)}) → venta ${money(rk.venta)}</span>` : ''}</div>`; }
     else if (h.auto === 'bisagra') det = `<span class="note">${esc(h.nota || '')}${h.sugeridas ? ` · por altura de puerta: ${h.sugeridas}` : ''}</span>${h.sugeridas && h.sugeridas !== N(h.cant) ? ` <button class="btn sm" data-act="bis-sug" data-j="${j}">Usar ${h.sugeridas}</button>` : ''}`;
     else if (h.nota) det = `<span class="note">${esc(h.nota)}</span>`;
-    const subt = op ? (ro ? `<span title="Diferencia ${money(ro.delta)}${ro.acc ? ' (accesorio: + ' + fmt(ro.pct) + '%)' : ro.sinRecargo ? ' (guías: sin recargo)' : ' × ' + fmt(R.factor, 4)}">+ ${money(ro.deltaRec)}</span>` : '—') : money(N(h.cant) * price);
-    return `<tr class="${op ? 'opt' : ''}"><td><span class="tag ${op ? 'op' : ''}">${op ? 'Opción' : 'Base'}</span></td><td style="min-width:280px">${combo(`herrajes.${j}.art`, h.art, 'herrajes', { label: 'Herraje', ph: 'Escribí para buscar (ej: telesc 45)' })}</td><td class="n">${inp(`herrajes.${j}.cant`, h.cant, { num: 1, cls: 'q', label: 'Cantidad' })}</td><td class="n">${money(price)}</td><td class="n">${subt}</td><td>${det}</td><td style="white-space:nowrap">${op ? '' : `<button class="btn sm ghost" data-act="h-acc" data-j="${j}" data-v="1" title="Pasarlo a Accesorios: margen propio, sin recargos ni comisión">→ Accesorio</button>`}<button class="x" data-act="del-h" data-j="${j}" aria-label="Quitar herraje">✕</button></td></tr>`;
+    const subt = op ? (ro ? `<span title="Diferencia ${money(ro.delta)}${ro.acc ? ' (accesorio: + ' + fmt(R.accPct) + '%)' : ro.sinRecargo ? ' (guías: sin recargo)' : ' × ' + fmt(R.factor, 4)}">+ ${money(ro.deltaRec)}</span>` : '—') : money(N(h.cant) * price);
+    return `<tr class="${op ? 'opt' : ''}"><td><span class="tag ${op ? 'op' : ''}">${op ? 'Opción' : 'Base'}</span></td><td style="min-width:280px">${combo(`herrajes.${j}.art`, h.art, 'herrajes', { label: 'Herraje', ph: 'Escribí para buscar (ej: telesc 45)' })}</td><td class="n">${inp(`herrajes.${j}.cant`, h.cant, { num: 1, cls: 'q', label: 'Cantidad' })}</td><td class="n">${money(price)}</td><td class="n">${subt}</td><td>${det}</td><td><button class="x" data-act="del-h" data-j="${j}" aria-label="Quitar herraje">✕</button></td></tr>`;
   }).join('');
-  // Accesorios (cestos, pisos de aluminio, barrales, cubierteros): del mismo catálogo, pero con su propio margen sobre el costo
-  const accRows = M.herrajes.map((h, j) => {
-    if (!esAccH(h)) return '';
-    const op = h.tipo === 'OPCIÓN'; const price = (PC().herrajes.find(x => x.n === h.art) || {}).p || 0; const costo = N(h.cant) * price;
-    const pct = h.accPct != null && h.accPct !== '' ? N(h.accPct) : R.accPct; const venta = costo * (1 + pct / 100);
-    const ro = op ? R.opciones.find(o => o.id === h.id) : null;
-    const det = op ? `<div style="display:grid;gap:4px;min-width:180px">${sel(`herrajes.${j}.ref`, h.ref || '', bases.map(b => ({ v: b.id, t: 'En vez de: ' + b.art })), { empty: 'Se suma al mueble', label: 'Reemplaza a' })}${inp(`herrajes.${j}.nombre`, h.nombre || '', { ph: 'Texto para el presupuesto (opcional)', label: 'Texto de la opción' })}</div>` : '';
-    return `<tr class="${op ? 'opt' : ''}"><td><span class="tag ${op ? 'op' : ''}">${op ? 'Opción' : 'Base'}</span></td><td style="min-width:260px">${combo(`herrajes.${j}.art`, h.art, 'herrajes', { label: 'Accesorio', ph: 'Escribí para buscar (ej: cesto, piso aluminio)' })}${det}</td><td class="n">${inp(`herrajes.${j}.cant`, h.cant, { num: 1, cls: 'q', label: 'Cantidad' })}</td><td class="n">${money(price)}</td><td class="n">${money(costo)}</td><td class="n">${inp(`herrajes.${j}.accPct`, h.accPct == null ? '' : h.accPct, { num: 1, cls: 'q', ph: String(R.accPct), edited: h.accPct != null && h.accPct !== '', label: 'Margen %' })}</td><td class="n">${op ? (ro ? '+ ' + money(ro.deltaRec) : '—') : money(venta)}</td><td style="white-space:nowrap"><button class="btn sm ghost" data-act="h-acc" data-j="${j}" data-v="0" title="Volverlo a Herrajes: lleva los recargos del taller">→ Herraje</button><button class="x" data-act="del-h" data-j="${j}" aria-label="Quitar accesorio">✕</button></td></tr>`;
-  }).join('');
-  const accPanel = `<div class="panel"><header><h3>Accesorios</h3><span class="sum">${money(R.totalAcc)}</span></header>
-    ${accRows ? `<div class="tbox"><table class="t"><thead><tr><th>Tipo</th><th>Artículo</th><th class="n">Cant.</th><th class="n">Costo u.</th><th class="n">Costo</th><th class="n">Margen %</th><th class="n">Venta</th><th></th></tr></thead><tbody>${accRows}</tbody></table></div>` : '<p class="note" style="margin:0">Sin accesorios.</p>'}
-    <div class="row"><button class="btn sm" data-act="add-acc">+ Accesorio</button><span class="note">Cestos, pisos de aluminio, barrales, cubierteros: salen del mismo catálogo pero no llevan los recargos del taller ni comisión. Se cobra el costo + el margen que pongas en cada uno (puede ser 0). Vacío = ${fmt(R.accPct)}% (se cambia en Configuración › Recargos).</span></div></div>`;
   return `<div class="panel"><header><h3>Herrajes</h3><span class="sum">${money(R.totalHerrajes)}</span></header>
-    ${rows ? `<div class="tbox"><table class="t"><thead><tr><th>Tipo</th><th>Artículo</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Subtotal</th><th>Detalle</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="note" style="margin:0">Sin herrajes cargados.</p>'}
-    <div class="row"><button class="btn sm" data-act="add-h">+ Herraje</button><button class="btn sm" data-act="add-op">+ Opción de herraje</button>${M.herrajes.some(h => h.tipo !== 'OPCIÓN' && esTelesc(h.art) && !M.herrajes.some(o => o.tipo === 'OPCIÓN' && o.ref === h.id)) ? '<button class="btn sm" data-act="op-guias">+ Opción: guías ocultas en las correderas</button>' : ''}${R.kits.length ? `<span class="note"><b>Cajones Slim</b>: costo ${money(R.costoKits)} → venta ${money(R.totalKits)}. El margen del taller va solo sobre el lateral (o la guía oculta elegida); el resto, al costo.</span>` : ''}<span class="note">Correderas: cada par derecha + izquierda del modelo cuenta como una. Opción: muestra la diferencia con recargo (las guías pasan sin recargo).</span></div></div>` + accPanel;
+    ${M.herrajes.length ? `<div class="tbox"><table class="t"><thead><tr><th>Tipo</th><th>Artículo</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Subtotal</th><th>Detalle</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="note" style="margin:0">Sin herrajes cargados.</p>'}
+    <div class="row"><button class="btn sm" data-act="add-h">+ Herraje</button><button class="btn sm" data-act="add-op">+ Opción de herraje</button>${M.herrajes.some(h => h.tipo !== 'OPCIÓN' && esTelesc(h.art) && !M.herrajes.some(o => o.tipo === 'OPCIÓN' && o.ref === h.id)) ? '<button class="btn sm" data-act="op-guias">+ Opción: guías ocultas en las correderas</button>' : ''}${R.kits.length ? `<span class="note"><b>Cajones Slim</b>: costo ${money(R.costoKits)} → venta ${money(R.totalKits)}. El margen del taller va solo sobre el lateral (o la guía oculta elegida); el resto, al costo.</span>` : ''}${R.accesorios.length ? `<span class="note"><b>Accesorios</b> (${esc(R.accesorios.map(a => a.art.split(' · ')[0]).join(', '))}): costo ${money(R.costoAcc)} + ${fmt(R.accPct)}% = ${money(R.totalAcc)}. Se suman aparte, sin recargos ni comisión.</span>` : ''}<span class="note">Correderas: cada par derecha + izquierda del modelo cuenta como una. Opción: muestra la diferencia con recargo (las guías pasan sin recargo).</span></div></div>`;
 }
 function esTelesc(art) { return /^CORREDERAS/i.test(art || '') || /^corredera telesc/i.test(art || ''); }
 function secLed(M, R) {
@@ -1920,7 +1905,7 @@ function renderSide(M, R) {
       ${R.led && R.led.venta && !R.led.opcion ? `<span>LED (servicio, margen ${fmt(R.led.margen, 1).replace(',0', '')}%)</span><span>${money(R.led.venta)}</span>` : ''}
       <span>Comisión ${fmt(R.comision.pct, 1).replace(',0', '')}%</span><span>${money(R.comision.monto)}</span>
       ${R.totalKits ? `<span>Cajones Slim (margen solo en lateral)</span><span>${money(R.totalKits)}</span>` : ''}
-      ${R.totalAcc ? `<span>Accesorios (costo + margen)</span><span>${money(R.totalAcc)}</span>` : ''}
+      ${R.totalAcc ? `<span>Accesorios (costo + ${fmt(R.accPct)}%)</span><span>${money(R.totalAcc)}</span>` : ''}
       <i class="sep"></i><i hidden></i><span class="strong">Precio final</span><span class="strong">${money(R.final)}</span>
     </div></div>
     ${R.opciones.length || vars.length || (R.led && R.led.opcion) ? `<div class="panel"><span class="eyebrow">Opciones</span><div class="kv">
@@ -2189,8 +2174,6 @@ VP.addEventListener('click', e => {
     case 'add-canto': (M.cantosExtra = M.cantosExtra || []).push({ art: '', m: '' }); redo(); break;
     case 'del-canto': M.cantosExtra.splice(j, 1); redo(); break;
     case 'add-h': M.herrajes.push({ id: uid(), art: '', cant: '', tipo: 'BASE' }); redo(); break;
-    case 'add-acc': M.herrajes.push({ id: uid(), art: '', cant: 1, tipo: 'BASE', esAcc: true }); redo(); break;
-    case 'h-acc': M.herrajes[j].esAcc = b.dataset.v === '1'; redo(); break;
     case 'add-op': { const fb = M.herrajes.find(h => h.tipo !== 'OPCIÓN' && h.art && !M.herrajes.some(o => o.tipo === 'OPCIÓN' && o.ref === h.id)) || M.herrajes.find(h => h.tipo !== 'OPCIÓN' && h.art); M.herrajes.push({ id: uid(), art: '', cant: fb ? fb.cant : '', tipo: 'OPCIÓN', ref: fb ? fb.id : '' }); redo(); break; }
     case 'del-h': { const id = M.herrajes[j].id; M.herrajes.splice(j, 1); M.herrajes.forEach(h => { if (h.ref === id) h.ref = ''; }); redo(); break; }
     case 'bis-sug': M.herrajes[j].cant = M.herrajes[j].sugeridas; redo(); break;
@@ -2553,7 +2536,6 @@ function renderPrecios() {
     tabla('recargos', [{ k: 'n', t: 'Concepto', w: 280 }, { k: 'pct', t: '%', num: 1, nw: 80 }], C.recargos) +
     `<div class="grid3"><div class="field"><label class="lbl" for="c-comision">Comisión por facturación %</label>${cin('comision', C.comision, { num: 1 })}</div>
      <div class="field"><label class="lbl" for="c-redondeo">Redondeo del precio</label>${sel('redondeo', +C.redondeo, [{ v: 0, t: 'Sin redondeo' }, { v: 1000, t: 'Hacia arriba a $ 1.000' }, { v: 10000, t: 'Hacia arriba a $ 10.000' }, { v: 50000, t: 'Hacia arriba a $ 50.000' }, { v: 100000, t: 'Hacia arriba a $ 100.000' }], { d: 'c', pre: 'c', label: 'Redondeo' })}</div>
-     <div class="field"><label class="lbl" for="c-margenAcc">Margen de accesorios por defecto %</label>${cin('margenAcc', C.margenAcc == null || C.margenAcc === '' ? 10 : C.margenAcc, { num: 1 })}</div>
      <label class="row" style="gap:6px;align-self:end"><input type="checkbox" id="c-recargoGuias" data-c="recargoGuias" ${C.recargoGuias ? 'checked' : ''}> Aplicar recargo también a las opciones de guías ocultas</label></div>`;
   if (CTAB === 'led') { if (!C.led || (Calc.N(C.led.ver) || 0) < Calc.LED_DEF.ver) C.led = Object.assign(clone(Calc.LED_DEF), C.led ? { instCirc: C.led.instCirc } : {}); const Ld = C.led;
     body = `<p class="note" style="margin:0">Kit estándar Mueler LED 24V (Demasled), precios con IVA. Tapas y clips vienen con el perfil (no se cobran). Cable: 2 m por circuito + 1 m por cada tramo extra; 2×1,5 si pasa los 3 A. Se usa en la sección "Iluminación LED" de cada mueble. Revisar precios antes de presupuestos grandes.</p>
@@ -4140,8 +4122,6 @@ async function marcarModulos(origen, pedId, T) {
   const porProy = {}; origen.filter(o => !o.manual).forEach(o => (porProy[o.prId] = porProy[o.prId] || []).push(o));
   for (const [prId, os] of Object.entries(porProy)) await conProyecto(prId, doc => os.forEach(o => { const m = doc.modulos.find(x => x.id === o.modId); if (!m) return; const h = lineasDe(m, T).find(x => x.hid === o.hid); if (h) h.ped = pedId || null; }));
 }
-// Antes de abrir un pedido nuevo se relee la lista de la base: si otro ya abrió uno, se usa ese (y el número no se repite).
-async function refrescarPeds() { if (!DB) return; try { const s2 = await DB.collection('pedidos').get(); PEDS = s2.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => b.upd - a.upd); } catch (e) { } }
 function nuevoPedido(T) { return { id: nid('n'), tipo: T, num: proximoPedido(T), prov: TIPOS[T].prov, estado: 'borrador', fCreado: today(), creado: Date.now(), upd: Date.now(), origen: [], items: [], notas: '', factura: { num: '', fecha: '', adj: [] } }; }
 function lineaApunta(o, pedId, T) { const pr = (PR && PR.id === o.prId) ? PR : PROYS.find(p => p.id === o.prId); const m = pr && (pr.modulos || []).find(x => x.id === o.modId); const h = m && lineasDe(m, T).find(x => x.hid === o.hid); return !!(h && h.ped === pedId); }
 // Antes de guardar un pedido, se trae la versión de la base: si otro (u otra pestaña) sumó módulos mientras tanto, no se pisan.
@@ -4156,7 +4136,7 @@ let SUMQ = Promise.resolve();
 function sumarAlPedido(T, grupos, quiet) { const r = SUMQ.then(() => sumarAlPedido0(T, grupos, quiet)); SUMQ = r.catch(() => { }); return r; }
 async function sumarAlPedido0(T, grupos, quiet) {
   if (!grupos.length) return; await flushPR();
-  if (!cartsDe(T)[0]) await refrescarPeds(); let cart = cartsDe(T)[0]; if (cart && DB) { try { const fr = await StorePed.get(cart.id); if (fr && fr.estado === 'borrador') cart = fr; } catch (e) { } } cart = cart ? clone(cart) : nuevoPedido(T);
+  let cart = cartsDe(T)[0]; if (cart && DB) { try { const fr = await StorePed.get(cart.id); if (fr && fr.estado === 'borrador') cart = fr; } catch (e) { } } cart = cart ? clone(cart) : nuevoPedido(T);
   const yaEn = new Set((cart.origen || []).map(o => o.hid).filter(Boolean));
   const nuevos = grupos.flatMap(x => x.ls.filter(h => !yaEn.has(h.hid)).map(h => ({ prId: x.p.id, prNum: x.p.num, obra: x.p.obra || '', modId: x.m.id, modCod: x.m.cod, hid: h.hid, ocl: h.ocl || '', veta: !!h.veta, cod: lineaCod(h, T), cant: lineaCant(h, T), com: h.com || '' })));
   cart.origen = (cart.origen || []).concat(nuevos); cart.items = consolidar(cart.origen, cart.items, T);
@@ -4268,14 +4248,9 @@ async function piezasModulo(o) {
   const M = Builder.desdeOCL(F.R, cfgFicha(mod), F.text); const g = M.grupos.find(x => x.ocl === o.ocl); if (!g) return null;
   return { veta: (mod.csvVeta || {})[g.ocl] != null ? !!mod.csvVeta[g.ocl] : !!(g.opt && g.opt.veta), piezas: g.piezas.map(pz => Object.assign({}, pz, { desc: `${o.prNum} ${o.modCod} · ${pz.desc}`, des0: pz.desc, mod: `${o.prNum} ${o.modCod}` })) };
 }
-// Falta calcular: cambió lo que lleva el pedido o hay alguna placa de módulos sin optimización (p. ej. se cortó la conexión a mitad de camino).
-const sinOpt = p => (p.items || []).some(it => (!it.opt || it.opt.reintentar) && (p.origen || []).some(o => !o.manual && o.cod === it.cod));
-const OPTRUN = {}, OPTTRY = {};
-const debeOpt = p => !OPTRUN[p.id] && (OPTSIG[p.id] !== firmaPl(p) || (sinOpt(p) && (OPTTRY[p.id] || 0) < 3));
 async function optimizarPlacas(p) {
-  if (!debeOpt(p)) return; const sig = firmaPl(p); if (OPTSIG[p.id] === sig) OPTTRY[p.id] = (OPTTRY[p.id] || 0) + 1; else OPTTRY[p.id] = 0; OPTSIG[p.id] = sig; OPTRUN[p.id] = true;
-  try {
-  for (const it of p.items || []) { try {
+  const sig = firmaPl(p); if (OPTSIG[p.id] === sig) return; OPTSIG[p.id] = sig;
+  for (const it of p.items || []) {
     const os = (p.origen || []).filter(o => o.cod === it.cod); const mods = os.filter(o => !o.manual), manual = os.filter(o => o.manual).reduce((s, o) => s + N(o.cant), 0);
     let piezas = [], veta = false, solo = 0, faltan = 0;
     for (const o of mods) { const r = await piezasModulo(o); solo += N(o.cant); if (!r) { faltan++; continue; } piezas = piezas.concat(r.piezas); veta = veta || r.veta; }
@@ -4286,11 +4261,8 @@ async function optimizarPlacas(p) {
       else { it.opt = { solo, nPlacas: o.nPlacas, aprov: o.aprov, piezas: piezas.reduce((s, x) => s + N(x.cant), 0), veta: o.veta }; it.req = Math.ceil(o.nPlacas - 1e-6) + manual; }
     }
     if (p.estado === 'borrador') { it.pedirEd = false; it.pedir = Math.max(0, it.req - N(it.deStock)); }
-  } catch (er) { console.error(er); it.opt = { error: 'No se pudo calcular (revisá la conexión y volvé a abrir el pedido)', solo: 0, nPlacas: 0, piezas: 0, aprov: 0, reintentar: true }; } }
-  } finally { OPTRUN[p.id] = false; }
-  if (PED && PED.id === p.id) {
-    if (PED !== p) (PED.items || []).forEach(it => { const q = (p.items || []).find(x => x.cod === it.cod); if (q && q.opt && (!it.opt || it.opt.reintentar)) { it.opt = q.opt; it.req = q.req; if (PED.estado === 'borrador') { it.pedirEd = false; it.pedir = q.pedir; } } });
-    if (PED.estado === 'borrador') savePED(true); renderPedDet(); }
+  }
+  if (PED && PED.id === p.id) { if (p.estado === 'borrador') savePED(true); renderPedDet(); }
 }
 function placasViewer(p) {
   const abiertos = (p.items || []).filter(it => OPTPOPEN[it.cod] && OPTP[p.id + '|' + it.cod]);
@@ -4464,7 +4436,7 @@ function renderPedDet() {
       ${falt.length ? `<div class="alert">Llegaron menos unidades de ${falt.length} artículo${falt.length === 1 ? '' : 's'}: ${falt.map(it => esc(T === 'cantos' ? it.nombre : it.cod) + ' (faltan ' + fmt(N(it.pedir) - N(it.recib)) + ')').join(' · ')}. ${st === 'recibido' ? '<button class="btn sm" data-pe="faltantes">Pasar lo que faltó al pedido en armado</button>' : ''}</div>` : ''}</div>` : ''}
     <div class="panel"><header><h2>Notas</h2></header><textarea data-pq="notas" rows="2" aria-label="Notas del pedido">${esc(p.notas || '')}</textarea></div>
     <div class="row" style="justify-content:flex-end">${ed ? '<button class="btn sm danger" data-pe="del">Borrar pedido</button>' : !SIMPLE(T) ? '' : st === 'enviado' ? '<button class="btn sm" data-pe="volver-borr">Volver a En armado</button>' : '<button class="btn sm" data-pe="reabrir">Corregir recepción</button>'}</div>`;
-  if (T === 'placas') { const tb = v.querySelector('.pedt'); if (tb) tb.closest('.panel').insertAdjacentHTML('afterend', placasViewer(p)); if (debeOpt(p)) optimizarPlacas(p); }
+  if (T === 'placas') { const tb = v.querySelector('.pedt'); if (tb) tb.closest('.panel').insertAdjacentHTML('afterend', placasViewer(p)); if (OPTSIG[p.id] !== firmaPl(p)) optimizarPlacas(p); }
 }
 function pedidoAOA(p, prov) {
   const T = tipoDe(p); const ITS = itemsProv(p, prov); const nros = prov == null ? (p.nroProv ? [p.nroProv] : []) : [...new Set(ITS.map(it => it.nroProv).filter(Boolean))];
@@ -4760,7 +4732,7 @@ $('view-ped').addEventListener('click', async e => {
   if (a === 'sumar') { const [pid, mid] = b.dataset.id.split('|'); sumarAlPedido(T, porPedir(T).filter(x => x.p.id === pid && x.m.id === mid)); }
   if (a === 'sumar-todo') sumarAlPedido(T, porPedir(T));
   if (a === 'ficha') { const [pid, mid] = b.dataset.id.split('|'); abrirProy(pid, mid); }
-  if (a === 'faltante') { if (!cartsDe(T)[0]) await refrescarPeds(); let c = cartsDe(T)[0]; if (!c) { c = nuevoPedido(T); await guardarPed(c); } PED = clone(c); renderPed(); setTimeout(() => { const x = $(T === 'cantos' ? 'pe-color' : 'pe-art'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 40); }
+  if (a === 'faltante') { let c = cartsDe(T)[0]; if (!c) { c = nuevoPedido(T); await guardarPed(c); } PED = clone(c); renderPed(); setTimeout(() => { const x = $(T === 'cantos' ? 'pe-color' : 'pe-art'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 40); }
   if (a === 'unir') unirPedidos(T);
   if (a === 'xlsx') pedXlsx(PED);
   if (a === 'txt') { const t = pedTxt(PED); try { await navigator.clipboard.writeText(t); toast('Texto copiado: pegalo en WhatsApp o en el mail.'); } catch (er) { modal(`${H('Texto del pedido')}<textarea rows="12" readonly style="font-family:var(--f-mono);font-size:12px">${esc(t)}</textarea>`); } }
@@ -4852,7 +4824,7 @@ $('view-ped').addEventListener('click', async e => {
   if (a === 'quitar-mod') quitarModulo(b.dataset.id);
   if (a === 'faltantes') {
     const fal = PED.items.filter(it => it.recib != null && N(it.recib) < N(it.pedir)); const origenNum = numPed(PED); await flushPED();
-    if (!cartsDe(T)[0]) await refrescarPeds(); let c = cartsDe(T)[0]; c = c ? clone(c) : nuevoPedido(T);
+    let c = cartsDe(T)[0]; c = c ? clone(c) : nuevoPedido(T);
     fal.forEach(it => c.origen.push({ manual: true, para: 'Faltante de ' + origenNum, cod: it.cod, cant: N(it.pedir) - N(it.recib), com: '', mid: uid() }));
     c.items = consolidar(c.origen, c.items, T);
     try { await guardarPed(c); PED = clone(c); renderPed(); toast(`Lo que faltó pasó al pedido ${numPed(c)}.`); } catch (er) { toast('No se pudo pasar.'); }
