@@ -4250,9 +4250,14 @@ async function piezasModulo(o) {
   const M = Builder.desdeOCL(F.R, cfgFicha(mod), F.text); const g = M.grupos.find(x => x.ocl === o.ocl); if (!g) return null;
   return { veta: (mod.csvVeta || {})[g.ocl] != null ? !!mod.csvVeta[g.ocl] : !!(g.opt && g.opt.veta), piezas: g.piezas.map(pz => Object.assign({}, pz, { desc: `${o.prNum} ${o.modCod} · ${pz.desc}`, des0: pz.desc, mod: `${o.prNum} ${o.modCod}` })) };
 }
+// Falta calcular: cambió lo que lleva el pedido o hay alguna placa de módulos sin optimización (p. ej. se cortó la conexión a mitad de camino).
+const sinOpt = p => (p.items || []).some(it => (!it.opt || it.opt.reintentar) && (p.origen || []).some(o => !o.manual && o.cod === it.cod));
+const OPTRUN = {}, OPTTRY = {};
+const debeOpt = p => !OPTRUN[p.id] && (OPTSIG[p.id] !== firmaPl(p) || (sinOpt(p) && (OPTTRY[p.id] || 0) < 3));
 async function optimizarPlacas(p) {
-  const sig = firmaPl(p); if (OPTSIG[p.id] === sig) return; OPTSIG[p.id] = sig;
-  for (const it of p.items || []) {
+  if (!debeOpt(p)) return; const sig = firmaPl(p); if (OPTSIG[p.id] === sig) OPTTRY[p.id] = (OPTTRY[p.id] || 0) + 1; else OPTTRY[p.id] = 0; OPTSIG[p.id] = sig; OPTRUN[p.id] = true;
+  try {
+  for (const it of p.items || []) { try {
     const os = (p.origen || []).filter(o => o.cod === it.cod); const mods = os.filter(o => !o.manual), manual = os.filter(o => o.manual).reduce((s, o) => s + N(o.cant), 0);
     let piezas = [], veta = false, solo = 0, faltan = 0;
     for (const o of mods) { const r = await piezasModulo(o); solo += N(o.cant); if (!r) { faltan++; continue; } piezas = piezas.concat(r.piezas); veta = veta || r.veta; }
@@ -4263,8 +4268,11 @@ async function optimizarPlacas(p) {
       else { it.opt = { solo, nPlacas: o.nPlacas, aprov: o.aprov, piezas: piezas.reduce((s, x) => s + N(x.cant), 0), veta: o.veta }; it.req = Math.ceil(o.nPlacas - 1e-6) + manual; }
     }
     if (p.estado === 'borrador') { it.pedirEd = false; it.pedir = Math.max(0, it.req - N(it.deStock)); }
-  }
-  if (PED && PED.id === p.id) { if (p.estado === 'borrador') savePED(true); renderPedDet(); }
+  } catch (er) { console.error(er); it.opt = { error: 'No se pudo calcular (revisá la conexión y volvé a abrir el pedido)', solo: 0, nPlacas: 0, piezas: 0, aprov: 0, reintentar: true }; } }
+  } finally { OPTRUN[p.id] = false; }
+  if (PED && PED.id === p.id) {
+    if (PED !== p) (PED.items || []).forEach(it => { const q = (p.items || []).find(x => x.cod === it.cod); if (q && q.opt && (!it.opt || it.opt.reintentar)) { it.opt = q.opt; it.req = q.req; if (PED.estado === 'borrador') { it.pedirEd = false; it.pedir = q.pedir; } } });
+    if (PED.estado === 'borrador') savePED(true); renderPedDet(); }
 }
 function placasViewer(p) {
   const abiertos = (p.items || []).filter(it => OPTPOPEN[it.cod] && OPTP[p.id + '|' + it.cod]);
@@ -4438,7 +4446,7 @@ function renderPedDet() {
       ${falt.length ? `<div class="alert">Llegaron menos unidades de ${falt.length} artículo${falt.length === 1 ? '' : 's'}: ${falt.map(it => esc(T === 'cantos' ? it.nombre : it.cod) + ' (faltan ' + fmt(N(it.pedir) - N(it.recib)) + ')').join(' · ')}. ${st === 'recibido' ? '<button class="btn sm" data-pe="faltantes">Pasar lo que faltó al pedido en armado</button>' : ''}</div>` : ''}</div>` : ''}
     <div class="panel"><header><h2>Notas</h2></header><textarea data-pq="notas" rows="2" aria-label="Notas del pedido">${esc(p.notas || '')}</textarea></div>
     <div class="row" style="justify-content:flex-end">${ed ? '<button class="btn sm danger" data-pe="del">Borrar pedido</button>' : !SIMPLE(T) ? '' : st === 'enviado' ? '<button class="btn sm" data-pe="volver-borr">Volver a En armado</button>' : '<button class="btn sm" data-pe="reabrir">Corregir recepción</button>'}</div>`;
-  if (T === 'placas') { const tb = v.querySelector('.pedt'); if (tb) tb.closest('.panel').insertAdjacentHTML('afterend', placasViewer(p)); if (OPTSIG[p.id] !== firmaPl(p)) optimizarPlacas(p); }
+  if (T === 'placas') { const tb = v.querySelector('.pedt'); if (tb) tb.closest('.panel').insertAdjacentHTML('afterend', placasViewer(p)); if (debeOpt(p)) optimizarPlacas(p); }
 }
 function pedidoAOA(p, prov) {
   const T = tipoDe(p); const ITS = itemsProv(p, prov); const nros = prov == null ? (p.nroProv ? [p.nroProv] : []) : [...new Set(ITS.map(it => it.nroProv).filter(Boolean))];
