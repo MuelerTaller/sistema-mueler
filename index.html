@@ -4122,6 +4122,8 @@ async function marcarModulos(origen, pedId, T) {
   const porProy = {}; origen.filter(o => !o.manual).forEach(o => (porProy[o.prId] = porProy[o.prId] || []).push(o));
   for (const [prId, os] of Object.entries(porProy)) await conProyecto(prId, doc => os.forEach(o => { const m = doc.modulos.find(x => x.id === o.modId); if (!m) return; const h = lineasDe(m, T).find(x => x.hid === o.hid); if (h) h.ped = pedId || null; }));
 }
+// Antes de abrir un pedido nuevo se relee la lista de la base: si otro ya abrió uno, se usa ese (y el número no se repite).
+async function refrescarPeds() { if (!DB) return; try { const s2 = await DB.collection('pedidos').get(); PEDS = s2.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => b.upd - a.upd); } catch (e) { } }
 function nuevoPedido(T) { return { id: nid('n'), tipo: T, num: proximoPedido(T), prov: TIPOS[T].prov, estado: 'borrador', fCreado: today(), creado: Date.now(), upd: Date.now(), origen: [], items: [], notas: '', factura: { num: '', fecha: '', adj: [] } }; }
 function lineaApunta(o, pedId, T) { const pr = (PR && PR.id === o.prId) ? PR : PROYS.find(p => p.id === o.prId); const m = pr && (pr.modulos || []).find(x => x.id === o.modId); const h = m && lineasDe(m, T).find(x => x.hid === o.hid); return !!(h && h.ped === pedId); }
 // Antes de guardar un pedido, se trae la versión de la base: si otro (u otra pestaña) sumó módulos mientras tanto, no se pisan.
@@ -4136,7 +4138,7 @@ let SUMQ = Promise.resolve();
 function sumarAlPedido(T, grupos, quiet) { const r = SUMQ.then(() => sumarAlPedido0(T, grupos, quiet)); SUMQ = r.catch(() => { }); return r; }
 async function sumarAlPedido0(T, grupos, quiet) {
   if (!grupos.length) return; await flushPR();
-  let cart = cartsDe(T)[0]; if (cart && DB) { try { const fr = await StorePed.get(cart.id); if (fr && fr.estado === 'borrador') cart = fr; } catch (e) { } } cart = cart ? clone(cart) : nuevoPedido(T);
+  if (!cartsDe(T)[0]) await refrescarPeds(); let cart = cartsDe(T)[0]; if (cart && DB) { try { const fr = await StorePed.get(cart.id); if (fr && fr.estado === 'borrador') cart = fr; } catch (e) { } } cart = cart ? clone(cart) : nuevoPedido(T);
   const yaEn = new Set((cart.origen || []).map(o => o.hid).filter(Boolean));
   const nuevos = grupos.flatMap(x => x.ls.filter(h => !yaEn.has(h.hid)).map(h => ({ prId: x.p.id, prNum: x.p.num, obra: x.p.obra || '', modId: x.m.id, modCod: x.m.cod, hid: h.hid, ocl: h.ocl || '', veta: !!h.veta, cod: lineaCod(h, T), cant: lineaCant(h, T), com: h.com || '' })));
   cart.origen = (cart.origen || []).concat(nuevos); cart.items = consolidar(cart.origen, cart.items, T);
@@ -4732,7 +4734,7 @@ $('view-ped').addEventListener('click', async e => {
   if (a === 'sumar') { const [pid, mid] = b.dataset.id.split('|'); sumarAlPedido(T, porPedir(T).filter(x => x.p.id === pid && x.m.id === mid)); }
   if (a === 'sumar-todo') sumarAlPedido(T, porPedir(T));
   if (a === 'ficha') { const [pid, mid] = b.dataset.id.split('|'); abrirProy(pid, mid); }
-  if (a === 'faltante') { let c = cartsDe(T)[0]; if (!c) { c = nuevoPedido(T); await guardarPed(c); } PED = clone(c); renderPed(); setTimeout(() => { const x = $(T === 'cantos' ? 'pe-color' : 'pe-art'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 40); }
+  if (a === 'faltante') { if (!cartsDe(T)[0]) await refrescarPeds(); let c = cartsDe(T)[0]; if (!c) { c = nuevoPedido(T); await guardarPed(c); } PED = clone(c); renderPed(); setTimeout(() => { const x = $(T === 'cantos' ? 'pe-color' : 'pe-art'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus(); } }, 40); }
   if (a === 'unir') unirPedidos(T);
   if (a === 'xlsx') pedXlsx(PED);
   if (a === 'txt') { const t = pedTxt(PED); try { await navigator.clipboard.writeText(t); toast('Texto copiado: pegalo en WhatsApp o en el mail.'); } catch (er) { modal(`${H('Texto del pedido')}<textarea rows="12" readonly style="font-family:var(--f-mono);font-size:12px">${esc(t)}</textarea>`); } }
@@ -4824,7 +4826,7 @@ $('view-ped').addEventListener('click', async e => {
   if (a === 'quitar-mod') quitarModulo(b.dataset.id);
   if (a === 'faltantes') {
     const fal = PED.items.filter(it => it.recib != null && N(it.recib) < N(it.pedir)); const origenNum = numPed(PED); await flushPED();
-    let c = cartsDe(T)[0]; c = c ? clone(c) : nuevoPedido(T);
+    if (!cartsDe(T)[0]) await refrescarPeds(); let c = cartsDe(T)[0]; c = c ? clone(c) : nuevoPedido(T);
     fal.forEach(it => c.origen.push({ manual: true, para: 'Faltante de ' + origenNum, cod: it.cod, cant: N(it.pedir) - N(it.recib), com: '', mid: uid() }));
     c.items = consolidar(c.origen, c.items, T);
     try { await guardarPed(c); PED = clone(c); renderPed(); toast(`Lo que faltó pasó al pedido ${numPed(c)}.`); } catch (er) { toast('No se pudo pasar.'); }
