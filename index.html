@@ -4633,12 +4633,12 @@ async function unaPl(p, k) { const xs = await piezasPedido(p, [{ it: p.items[k],
 const nomArchPl = (p, it, pv, sc) => fsafePl(`${numPed(p)} - ${it.cod} - ${pv}${sc ? ' SIN CANTOS' : ''}`);
 async function bajarTxtPl(p, k) { const x = await unaPl(p, k); if (!x) return; const it = p.items[k]; await offer(nomArchPl(p, it, 'Dilegno', sinCantosIt(it, p)) + '.txt', txtDilegnoPl(x, sinCantosIt(it, p))); }
 async function bajarCsvPl(p, k) { const x = await unaPl(p, k); if (!x) return; const it = p.items[k]; const sc = sinCantosIt(it, p); const q = v => /[;"\r\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
-  await offer(nomArchPl(p, it, provIt(it, p), sc) + '.csv', '﻿' + [DIL_HEAD_PL.join(';'), ...filasProvPl(x, sc).map(r => r.map(q).join(';'))].join('\r\n') + '\r\n'); }
+  await offer(nomArchPl(p, it, provIt(it, p), sc) + '.csv', '﻿' + [XLS_HEAD_PL.join(';'), ...filasXlsPl(x, sc, it.cod).map(r => r.map(q).join(';'))].join('\r\n') + '\r\n'); }
 async function bajarXlsPl(p, k) {
   if (!needExcelJS()) return; const x = await unaPl(p, k); if (!x) return; const it = p.items[k]; const sc = sinCantosIt(it, p);
   const wb = new ExcelJS.Workbook(); wb.creator = 'Mueler Taller'; const ws = wb.addWorksheet('Piezas');
-  ws.addRow(DIL_HEAD_PL); filasProvPl(x, sc).forEach(r => ws.addRow(r)); ws.getRow(1).font = { bold: true };
-  [7, 8, 8, 34, 6, 10, 10, 10, 10].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  ws.addRow(XLS_HEAD_PL); filasXlsPl(x, sc, it.cod).forEach(r => ws.addRow(r)); ws.getRow(1).font = { bold: true };
+  [9, 15, 13, 34, 30, 6, 5, 5, 5, 5].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   await offer(nomArchPl(p, it, provIt(it, p), sc) + '.xlsx', await xbufBlob(wb));
 }
 function txtProvPl(p, prov, solo) {
@@ -4661,6 +4661,9 @@ async function piezasPedido(p, lista) {
   return out;
 }
 const DIL_HEAD_PL = ['cant', 'base', 'altura', 'detalle', 'rota', 'canto_arr', 'canto_aba', 'canto_izq', 'canto_der'];
+// Excel y CSV para proveedores (Alnora, Trumar, Dac…): columnas como el listado de OpenCutList, con el material de la placa
+const XLS_HEAD_PL = ['Cantidad', 'Longitud - cruda', 'Ancho - crudo', 'Designación', 'Material', 'Rota', 'L1', 'L2', 'A1', 'A2'];
+const filasXlsPl = (x, sc, mat) => filasProvPl(x, sc).map(([c, b, a, d, r, arr, aba, izq, der]) => [c, b, a, d, mat, r, arr, aba, izq, der]);
 function filasProvPl(x, sinCantos) { return x.piezas.map(pz => [N(pz.cant), N(pz.largo), N(pz.ancho), String(pz.mod ? pz.mod + ' ' + (pz.des0 || '') : (pz.desc || '')).trim().slice(0, 50), x.rota ? 1 : 0, ...(sinCantos ? [0, 0, 0, 0] : [pz.cantos.sup | 0, pz.cantos.inf | 0, pz.cantos.izq | 0, pz.cantos.der | 0])]); }
 /* Dilegno lee texto separado por tabuladores: cant · base · altura · detalle · rota · canto_arr · canto_aba · canto_der · canto_izq, cada línea termina en tabulador */
 function txtDilegnoPl(x, sinCantos) {
