@@ -3890,11 +3890,26 @@ function resumenCSV(m, M, R, archivo) {
     cantosArt: C.cantos.filter(x => x.m > 0).map(x => ({ art: x.art, m: x.m })), cortes: M.grupos.reduce((s, g) => s + N(g.cortes), 0),
     pares: (M.ocl.pares || []).map(x => ({ largo: x.largo, pares: x.pares })), bisagras: M.ocl.bisagras || 0, cajones: M.ocl.cajones || 0, puertas: (M.ocl.puertas || []).length, accesorios: M.ocl.accesorios || {} };
 }
+// Una placa ya sumada a un pedido que todavía está "en armado" (no se pidió al proveedor) sigue a la ficha: si cambia la placa o la cantidad, se corrige también en el pedido.
+function plArmado(h) { if (!enPed(h)) return false; const p = pedDe(h.ped); const it = (p.items || []).find(i => i.cod === h.art); return !it || itEst(it, p) === 'armado'; }
 function placasDesdeCSV(m, M) {
-  const prev = m.placasL || []; const out = prev.filter(x => enPed(x));
+  const prev = m.placasL || []; const fijo = x => enPed(x) && !plArmado(x); const out = prev.filter(fijo); const sync = [];
   M.grupos.forEach(g => { const key = g.ocl; if (out.some(x => x.key === key)) return; const old = prev.find(x => x.key === key);
-    out.push({ hid: (old && old.hid) || uid(), key, auto: true, ocl: g.ocl, art: g.art || '', cant: Math.round(N(g.placas) * 100) / 100, m2: g.m2, nPiezas: g.nPiezas, veta: !!(g.opt && g.opt.veta) }); });
-  m.placasL = out;
+    const nl = { hid: (old && old.hid) || uid(), key, auto: true, ocl: g.ocl, art: g.art || '', cant: Math.round(N(g.placas) * 100) / 100, m2: g.m2, nPiezas: g.nPiezas, veta: !!(g.opt && g.opt.veta) };
+    if (old && enPed(old)) { if (!isDef(nl.art) || !(N(nl.cant) > 0)) sync.push({ ped: old.ped, hid: nl.hid, quitar: true }); else { nl.ped = old.ped; if (old.art !== nl.art || N(old.cant) !== N(nl.cant) || !!old.veta !== nl.veta) sync.push({ ped: old.ped, hid: nl.hid, cod: nl.art, cant: nl.cant, ocl: nl.ocl, veta: nl.veta }); } }
+    out.push(nl); });
+  prev.filter(x => enPed(x) && !fijo(x) && !out.some(o => o.hid === x.hid)).forEach(x => sync.push({ ped: x.ped, hid: x.hid, quitar: true }));
+  m.placasL = out; if (sync.length) syncPedPl(sync, m);
+}
+async function syncPedPl(sync, m) {
+  const porPed = {}; sync.forEach(x => (porPed[x.ped] = porPed[x.ped] || []).push(x)); const nums = [];
+  for (const [id, xs] of Object.entries(porPed)) {
+    try { let doc = null; if (DB) { try { doc = await StorePed.get(id); } catch (e) { } } if (!doc) { const p0 = pedDe(id); doc = p0 ? clone(p0) : null; } if (!doc) continue;
+      xs.forEach(x => { if (x.quitar) doc.origen = (doc.origen || []).filter(o => o.hid !== x.hid); else (doc.origen || []).forEach(o => { if (o.hid === x.hid) Object.assign(o, { cod: x.cod, cant: x.cant, ocl: x.ocl, veta: x.veta }); }); });
+      doc.items = consolidar(doc.origen, doc.items, 'placas'); await guardarPed(doc); if (PED && PED.id === doc.id) PED = clone(doc); nums.push(numPed(doc));
+    } catch (e) { console.error(e); }
+  }
+  if (nums.length) { toast(`${m.cod}: cambió la placa en la ficha y se corrigió en el pedido ${nums.join(', ')}.`); updTabs(); }
 }
 function cantosDesdeCSV(m, R, M) {
   const prev = (m.cantos || []); const out = prev.filter(c => !c.auto || enPed(c));
@@ -4007,6 +4022,7 @@ async function cargarPiezas(m) {
   try { const f = await StoreF.get(m.id); if (f && f.csv) { FICHAS[m.id] = { text: f.csv, archivo: f.archivo, R: OCL.parseOCL(f.csv, f.archivo) };
       if (PR && !(m.cantos || []).some(c => c.auto) && !m.csv.cantosOk) { const M = buildFicha(m); if (M) { const fecha = m.csv.fecha; m.csv = Object.assign(resumenCSV(m, M, FICHAS[m.id].R, f.archivo), { fecha, cantosOk: true }); cantosDesdeCSV(m, FICHAS[m.id].R, M); savePR(); } }
       if (PR && !m.placasL) { const M = buildFicha(m); if (M) { placasDesdeCSV(m, M); savePR(); } }
+      else if (PR && m.placasL) { const M = buildFicha(m); if (M && M.grupos.some(g => { const l = m.placasL.find(x => x.key === g.ocl); return l && plArmado(l) && (l.art !== (g.art || '') || N(l.cant) !== Math.round(N(g.placas) * 100) / 100); })) { placasDesdeCSV(m, M); savePR(); } }
       if (PR && PSEL === m.id) renderProyDet(); } }
   catch (e) { }
 }
