@@ -805,11 +805,12 @@ body.taller [data-pi$=".precioF"],body.taller .adm{display:none!important}
     // 8) Opciones de herraje (delta contra su base, con recargo salvo GUIA)
     R.opciones = rows.filter(h => h.tipo === 'OPCIÓN').map(o => {
       const base = rows.find(b => b.id === o.ref && b.tipo !== 'OPCIÓN');
-      const baseTot = base ? base.total : 0;
+      const frac = base && N(base.cant) > 0 ? Math.min(1, N(o.cant) / N(base.cant)) : 1; // OPCION_REEMPLAZA_SOLO_SU_CANTIDAD (09/12/2026): la opcion resta solo las unidades que reemplaza
+      const baseTot = base ? base.total * frac : 0;
       const delta = o.total - baseTot;
       const sinRecargo = /GUIA/i.test(o.art) && !CFG.recargoGuias;
       const vta = h => h.kit ? h.total + h.refCosto * (R.factor - 1) : h.acc ? h.total * (1 + h.pct / 100) : h.total * R.factor;
-      const deltaRec = (o.kit || (base && base.kit)) ? vta(o) - (base ? vta(base) : 0) : o.acc ? delta * (1 + o.pct / 100) : sinRecargo ? delta : delta * R.factor;
+      const deltaRec = (o.kit || (base && base.kit)) ? vta(o) - (base ? vta(base) * frac : 0) : o.acc ? delta * (1 + o.pct / 100) : sinRecargo ? delta : delta * R.factor;
       return { id: o.id, art: o.art, cant: o.cant, total: o.total, acc: o.acc, pct: o.pct, kit: o.kit, base: base ? base.art : '', baseCant: base ? base.cant : 0, delta, sinRecargo, deltaRec, deltaRnd: deltaRec > 0 ? rnd(deltaRec) : (R.redondeo > 0 ? -Math.floor(-deltaRec / R.redondeo) * R.redondeo : Math.round(deltaRec)), nombre: o.nombre || '' };
     });
     R.rnd = rnd;
